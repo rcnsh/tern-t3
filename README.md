@@ -25,6 +25,12 @@ Both drive the same T3 Code threads, so anything you start in Tern is in the T3 
 You need [Tern](https://stencil.so/tern) and the [T3 Code](https://t3.codes) desktop app on the same machine. The app
 installs the `t3` CLI this plugin drives.
 
+On Windows, open T3 Code once to create `%USERPROFILE%\.t3\bin\t3.cmd` and put
+`sqlite3.exe` (the [SQLite command-line tools](https://sqlite.org/download.html)) on
+`PATH` before starting Tern. Restart Tern if its daemon was already running. Both
+the plugin and agent respect `T3CODE_HOME` when using a different data directory.
+Use forward slashes in the agent's JSON paths, e.g. `C:/dev/tern-t3/acp/t3-acp.mjs`.
+
 ```sh
 tern plugin install github.com/rcnsh/tern-t3
 tern plugin list        # t3 0.1.0 T3 Code — 2 blocks, 0 lenses, window  ready
@@ -132,7 +138,7 @@ T3 Code has no plugin system, so everything here drives T3 Code's `t3` CLI.
   `t3code://threads/<environment>/<thread>` link.
 - The agent polls `t3 thread show` once a second during a turn and passes each new message to Tern's chat.
 - The CLI lists neither projects nor models, so both are read, read-only, from T3 Code's files under `~/.t3/userdata`.
-  Projects come from its state database (`statev2.sqlite`, through `/usr/bin/sqlite3`). Models come from
+  Projects come from its state database (`statev2.sqlite`, through `/usr/bin/sqlite3` or `sqlite3.exe` on Windows). Models come from
   `model-manifest.json` (each provider's current models) and `settings.json` (enabled providers, custom models and
   favourites). A T3 Code update that changes these files would empty the lists, but chats would still start on T3's
   defaults.
@@ -161,6 +167,7 @@ T3 Code has no plugin system, so everything here drives T3 Code's `t3` CLI.
 tern plugin types .     # writes tern.d.luau (gitignored)
 luau-lsp analyze --platform=standard --definitions=@tern=tern.d.luau common.luau host.luau window.luau
 node --check acp/t3-acp.mjs && node --check acp/catalog.mjs
+node --test acp/catalog.test.mjs          # project matching; the Windows case runs only on Windows
 node acp/smoke.mjs acp/t3-acp.mjs ~/some/project    # drives the agent over stdio; starts a real T3 thread
 tern plugin reload      # pick up edits
 ```

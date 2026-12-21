@@ -5,9 +5,10 @@
 local M = {}
 
 local TIMEOUT_MS = 30 * 1000
+local windows = tern.getenv("OS") == "Windows_NT"
 
 local function home(): string
-	return tern.getenv("HOME") or ""
+	return (if windows then tern.getenv("USERPROFILE") else nil) or tern.getenv("HOME") or ""
 end
 
 -- T3 Code's data directory: T3CODE_HOME when set, else ~/.t3.
@@ -15,9 +16,31 @@ local function t3_home(): string
 	return tern.getenv("T3CODE_HOME") or (home() .. "/.t3")
 end
 
+-- T3 Code writes the absolute Electron and CLI paths in its Windows shim.
+-- Read the pair, don't run cmd.exe: project paths and refs must stay argv.
+local function desktop_command(): (string?, string?)
+	local ok, shim = pcall(tern.fs.read, t3_home() .. "/bin/t3.cmd", 16384)
+	if not ok then
+		return nil, nil
+	end
+	local exe, entry = shim:match('\n:run\r?\n"(%a:[/\\][^"\r\n]+%.exe)" "(%a:[/\\][^"\r\n]+%.mjs)" %%%*\r?\n')
+	if not exe or not entry then
+		return nil, nil
+	end
+	return (exe:gsub("%%%%", "%%")), (entry:gsub("%%%%", "%%"))
+end
+
+local desktop: string?, cli: string? = nil, nil
+if windows then
+	desktop, cli = desktop_command()
+end
+
 -- `t3` by name first, then where the desktop app and Homebrew put it: a
 -- daemon started by launchd often has a PATH without those directories.
 local function candidates(): { string }
+	if windows then
+		return { desktop or t3_home() .. "/bin/t3.exe" }
+	end
 	return { "t3", t3_home() .. "/bin/t3", "/opt/homebrew/bin/t3", "/usr/local/bin/t3" }
 end
 
@@ -25,14 +48,22 @@ end
 -- process result. Returns the spawn error of the last attempt when no
 -- candidate starts.
 function M.run(args: { string }, stdin: string?, done: (ProcessResult, WindowCx?) -> ()): string?
-	local last = "t3 is not on this machine's PATH"
+	local last = if windows then "Open T3 Code to install its Windows CLI, then reload the plugin." else "t3 is not on this machine's PATH"
 	for _, t3 in candidates() do
 		if t3 == "t3" or tern.fs.exists(t3) then
 			local argv: { string } = { t3 }
+			local env: { [string]: string } = { NO_COLOR = "1" }
+			if cli then
+				table.insert(argv, cli)
+				env.ELECTRON_RUN_AS_NODE = "1"
+				env.T3CODE_DESKTOP_CLI_LAUNCHER = "1"
+				env.T3CODE_HOME = t3_home()
+				env.T3CODE_CLI_PATH = t3_home() .. "/bin/t3.cmd"
+			end
 			for _, a in args do
 				table.insert(argv, a)
 			end
-			local opts: ProcessOptions = { timeout_ms = TIMEOUT_MS, stdin = stdin, env = { NO_COLOR = "1" } }
+			local opts: ProcessOptions = { timeout_ms = TIMEOUT_MS, stdin = stdin, env = env }
 			local ok, err = pcall(function()
 				tern.process.run(argv, opts, done)
 			end)
@@ -83,7 +114,8 @@ local PROJECTS_SQL = "select project_id as id, title, workspace_root as root fro
 -- read-only. `done(nil, why)` when it can't.
 function M.projects(done: ({ Project }?, string?, WindowCx?) -> ())
 	local db = t3_home() .. "/userdata/statev2.sqlite"
-	local argv = { "/usr/bin/sqlite3", "-readonly", "-json", db, PROJECTS_SQL }
+	local sqlite = if windows then "sqlite3.exe" else "/usr/bin/sqlite3"
+	local argv = { sqlite, "-readonly", "-json", db, PROJECTS_SQL }
 	local ok, err = pcall(function()
 		tern.process.run(argv, { timeout_ms = 5000 }, function(result: ProcessResult, cx: WindowCx?)
 			if result.status ~= 0 then
@@ -110,11 +142,19 @@ function M.projects(done: ({ Project }?, string?, WindowCx?) -> ())
 	end
 end
 
+local function path_key(path: string): string
+	if windows then
+		path = path:lower():gsub("\\", "/")
+	end
+	return (path:gsub("/+$", ""))
+end
+
 -- The project whose folder holds `path`, the deepest when they nest.
 function M.project_for(projects: { Project }, path: string): Project?
+	path = path_key(path)
 	local best: Project? = nil
 	for _, p in projects do
-		local root = string.gsub(p.root, "/$", "")
+		local root = path_key(p.root)
 		if path == root or string.sub(path, 1, #root + 1) == root .. "/" then
 			if best == nil or #root > #best.root then
 				best = p
