@@ -6,7 +6,7 @@
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 const PROJECTS_SQL =
   "select project_id as id, title, workspace_root as root, default_model_selection_json as model " +
@@ -46,9 +46,9 @@ export function projects(t3Home, { fresh = false } = {}) {
 function readProjects(t3Home) {
   try {
     const out = execFileSync(
-      "/usr/bin/sqlite3",
-      ["-readonly", "-json", join(t3Home, "userdata", "statev2.sqlite"), PROJECTS_SQL],
-      { encoding: "utf8", timeout: 5000 },
+      process.platform === "win32" ? "sqlite3.exe" : "/usr/bin/sqlite3",
+      ["-readonly", "-json", resolve(t3Home, "userdata", "statev2.sqlite"), PROJECTS_SQL],
+      { cwd: t3Home, encoding: "utf8", timeout: 5000, windowsHide: true },
     );
     const rows = JSON.parse(out || "[]");
     if (!Array.isArray(rows)) return null;
@@ -66,12 +66,22 @@ function readProjects(t3Home) {
   }
 }
 
+function pathKey(path) {
+  if (process.platform === "win32") path = path.replaceAll("\\", "/").toLowerCase();
+  return path.replace(/\/+$/, "");
+}
+
 // The project holding `dir`: the one with the longest root that contains it.
 export function projectFor(list, dir) {
+  const key = pathKey(dir);
   let best = null;
+  let depth = -1;
   for (const p of list) {
-    const root = p.root.replace(/\/+$/, "");
-    if ((dir === root || dir.startsWith(`${root}/`)) && (!best || root.length > best.root.length)) best = p;
+    const root = pathKey(p.root);
+    if (root.length > depth && (key === root || key.startsWith(`${root}/`))) {
+      best = p;
+      depth = root.length;
+    }
   }
   return best;
 }

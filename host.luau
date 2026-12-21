@@ -367,7 +367,7 @@ tern.block.define("threads", {
 		local project = args[1] or (if type(old.project) == "string" then old.project else nil) or cx.cwd or "."
 		local name = args[2]
 			or (if args[1] == nil and type(old.name) == "string" then old.name else nil)
-			or string.match(project, "([^/]+)/?$")
+			or string.match(project, "([^/\\]+)[/\\]?$")
 			or project
 		local state: ListState = {
 			cx = cx,

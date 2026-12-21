@@ -55,10 +55,32 @@ function log(...args) {
 // t3 CLI
 // ---------------------------------------------------------------------------
 
-// `t3` by name first, then where the desktop app and Homebrew put it: Tern
-// may start agents with a PATH that lacks those directories.
+// Windows execFile can't run a .cmd file. Use DesktopCliShim's two quoted
+// paths directly, so neither project paths nor refs go through cmd.exe.
+function windowsCommand() {
+  const shim = join(T3_HOME, "bin", "t3.cmd");
+  if (existsSync(shim)) {
+    const line = /^:run\r?\n"([a-z]:[\\/][^"\r\n]+\.exe)" "([a-z]:[\\/][^"\r\n]+\.mjs)" %\*\r?$/im;
+    const match = line.exec(readFileSync(shim, "utf8"));
+    if (match) {
+      return {
+        bin: match[1].replaceAll("%%", "%"),
+        entry: match[2].replaceAll("%%", "%"),
+        env: {
+          ELECTRON_RUN_AS_NODE: "1",
+          T3CODE_DESKTOP_CLI_LAUNCHER: "1",
+          T3CODE_HOME: T3_HOME,
+          T3CODE_CLI_PATH: shim,
+        },
+      };
+    }
+  }
+  return { bin: join(T3_HOME, "bin", "t3.exe") };
+}
+
 function t3Candidates() {
-  return ["t3", join(T3_HOME, "bin", "t3"), "/opt/homebrew/bin/t3", "/usr/local/bin/t3"];
+  if (process.platform === "win32") return [windowsCommand()];
+  return ["t3", join(T3_HOME, "bin", "t3"), "/opt/homebrew/bin/t3", "/usr/local/bin/t3"].map((bin) => ({ bin }));
 }
 
 class T3Error extends Error {
@@ -68,12 +90,12 @@ class T3Error extends Error {
   }
 }
 
-function runOnce(bin, args, { cwd, stdin, timeout = T3_TIMEOUT_MS }) {
+function runOnce({ bin, entry, env }, args, { cwd, stdin, timeout = T3_TIMEOUT_MS }) {
   return new Promise((resolve, reject) => {
     const child = execFile(
       bin,
-      args,
-      { cwd, timeout, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, NO_COLOR: "1" } },
+      entry ? [entry, ...args] : args,
+      { cwd, timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: { ...process.env, ...env, NO_COLOR: "1" } },
       (err, stdout, stderr) => {
         if (err && err.code === "ENOENT") {
           reject(err);
@@ -101,15 +123,15 @@ async function t3(args, opts = {}) {
   // A missing folder fails the spawn with the same ENOENT as a missing t3.
   if (opts.cwd && !existsSync(opts.cwd)) throw new T3Error(`The folder ${opts.cwd} no longer exists.`);
   if (t3Bin) return runOnce(t3Bin, args, opts);
-  for (const bin of t3Candidates()) {
-    if (bin !== "t3" && !existsSync(bin)) continue;
+  for (const command of t3Candidates()) {
+    if (command.bin !== "t3" && !existsSync(command.bin)) continue;
     try {
-      const out = await runOnce(bin, args, opts);
-      t3Bin = bin;
+      const out = await runOnce(command, args, opts);
+      t3Bin = command;
       return out;
     } catch (err) {
       if (err.code !== "ENOENT") {
-        t3Bin = bin;
+        t3Bin = command;
         throw err;
       }
     }
