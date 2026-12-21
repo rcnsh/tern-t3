@@ -167,6 +167,7 @@ T3 Code has no plugin system, so everything here drives T3 Code's `t3` CLI.
 tern plugin types .     # writes tern.d.luau (gitignored)
 luau-lsp analyze --platform=standard --definitions=@tern=tern.d.luau common.luau host.luau window.luau
 node --check acp/t3-acp.mjs && node --check acp/catalog.mjs
+node --test acp/catalog.test.mjs          # project matching; the Windows case runs only on Windows
 node acp/smoke.mjs acp/t3-acp.mjs ~/some/project    # drives the agent over stdio; starts a real T3 thread
 tern plugin reload      # pick up edits
 ```

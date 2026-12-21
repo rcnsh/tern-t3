@@ -1,11 +1,12 @@
 # tern-t3
 
 A Tern plugin that drives T3 Code's `t3` CLI. The README's "How it works" covers the files and what each half does, and
-"Development" covers the typecheck. Read both first.
+"Development" covers the checks. Read both first.
 
 ## Checks
 
-The typecheck in the README is the only automated check; it must come back with no errors. Run `tern plugin types .`
+The README lists two automated checks, and both must pass: the Luau typecheck, with no errors, and
+`node --test acp/catalog.test.mjs`, the agent's project-matching tests. Run `tern plugin types .`
 again after a Tern update so `tern.d.luau` matches the running Tern.
 
 `acp/t3-acp.mjs` is plain Node with no dependencies and no typecheck. `node acp/smoke.mjs acp/t3-acp.mjs <project-dir>`
